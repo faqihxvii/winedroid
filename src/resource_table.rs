@@ -9,6 +9,9 @@ const RES_TABLE_TYPE_TYPE: u16 = 0x0201;
 const UTF8_FLAG: u32 = 0x0000_0100;
 const NO_ENTRY: u32 = 0xffff_ffff;
 const ENTRY_FLAG_COMPLEX: u16 = 0x0001;
+const TYPE_FLAG_SPARSE: u8 = 0x01;
+const TYPE_FLAG_OFFSET16: u8 = 0x02;
+const NO_ENTRY_OFFSET16: u16 = 0xffff;
 const VALUE_TYPE_REFERENCE: u8 = 0x01;
 const VALUE_TYPE_ATTRIBUTE: u8 = 0x02;
 const VALUE_TYPE_STRING: u8 = 0x03;
@@ -345,19 +348,16 @@ fn collect_id_names_in_type(
     let entry_count = read_u32(data, type_offset + 12)?;
     let entries_start = read_u32(data, type_offset + 16)? as usize;
 
-    for entry_index in 0..entry_count {
-        let entry_offset_offset =
-            type_offset + header.header_size as usize + entry_index as usize * 4;
-        require_range(data, entry_offset_offset, 4, "resource entry offset")?;
-        let entry_offset = read_u32(data, entry_offset_offset)?;
-
-        if entry_offset == NO_ENTRY {
+    for position in 0..entry_count {
+        let Some((entry_index, entry_offset)) =
+            type_entry_location(data, type_offset, header, position)?
+        else {
             continue;
-        }
+        };
 
         let entry_base = type_offset
             .checked_add(entries_start)
-            .and_then(|value| value.checked_add(entry_offset as usize))
+            .and_then(|value| value.checked_add(entry_offset))
             .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
         require_range(data, entry_base, 8, "resource entry")?;
         let key_index = read_u32(data, entry_base + 4)?;
@@ -888,6 +888,41 @@ fn find_resource_id_in_package(
     Ok(None)
 }
 
+// cite: frameworks-base ResourceTypes.h#ResTable_type, ResTable_sparseTypeEntry, offset_from16
+fn type_entry_location(
+    data: &[u8],
+    type_offset: usize,
+    header: ChunkHeader,
+    position: u32,
+) -> Result<Option<(u32, usize)>> {
+    let flags = read_u8(data, type_offset + 9)?;
+    let offsets_base = type_offset + header.header_size as usize;
+    if flags & TYPE_FLAG_SPARSE != 0 {
+        let offset = offsets_base + position as usize * 4;
+        require_range(data, offset, 4, "resource entry offset")?;
+        let encoded = read_u32(data, offset)?;
+        let entry_id = encoded & 0xffff;
+        let entry_offset = ((encoded >> 16) & 0xffff) as usize * 4;
+        Ok(Some((entry_id, entry_offset)))
+    } else if flags & TYPE_FLAG_OFFSET16 != 0 {
+        let offset = offsets_base + position as usize * 2;
+        require_range(data, offset, 2, "resource entry offset")?;
+        let encoded = read_u16(data, offset)?;
+        if encoded == NO_ENTRY_OFFSET16 {
+            return Ok(None);
+        }
+        Ok(Some((position, encoded as usize * 4)))
+    } else {
+        let offset = offsets_base + position as usize * 4;
+        require_range(data, offset, 4, "resource entry offset")?;
+        let entry_offset = read_u32(data, offset)?;
+        if entry_offset == NO_ENTRY {
+            return Ok(None);
+        }
+        Ok(Some((position, entry_offset as usize)))
+    }
+}
+
 fn find_resource_id_in_type(
     data: &[u8],
     type_offset: usize,
@@ -921,19 +956,16 @@ fn find_resource_id_in_type(
     let entry_count = read_u32(data, type_offset + 12)?;
     let entries_start = read_u32(data, type_offset + 16)? as usize;
 
-    for entry_index in 0..entry_count {
-        let entry_offset_offset =
-            type_offset + header.header_size as usize + entry_index as usize * 4;
-        require_range(data, entry_offset_offset, 4, "resource entry offset")?;
-        let entry_offset = read_u32(data, entry_offset_offset)?;
-
-        if entry_offset == NO_ENTRY {
+    for position in 0..entry_count {
+        let Some((entry_index, entry_offset)) =
+            type_entry_location(data, type_offset, header, position)?
+        else {
             continue;
-        }
+        };
 
         let entry_base = type_offset
             .checked_add(entries_start)
-            .and_then(|value| value.checked_add(entry_offset as usize))
+            .and_then(|value| value.checked_add(entry_offset))
             .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
         require_range(data, entry_base, 8, "resource entry")?;
         if entry_base >= type_end {
@@ -1024,19 +1056,16 @@ fn collect_file_resources_in_type(
     let entry_count = read_u32(data, type_offset + 12)?;
     let entries_start = read_u32(data, type_offset + 16)? as usize;
 
-    for entry_index in 0..entry_count {
-        let entry_offset_offset =
-            type_offset + header.header_size as usize + entry_index as usize * 4;
-        require_range(data, entry_offset_offset, 4, "resource entry offset")?;
-        let entry_offset = read_u32(data, entry_offset_offset)?;
-
-        if entry_offset == NO_ENTRY {
+    for position in 0..entry_count {
+        let Some((entry_index, entry_offset)) =
+            type_entry_location(data, type_offset, header, position)?
+        else {
             continue;
-        }
+        };
 
         let entry_base = type_offset
             .checked_add(entries_start)
-            .and_then(|value| value.checked_add(entry_offset as usize))
+            .and_then(|value| value.checked_add(entry_offset))
             .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
         let resource_id = (package_id << 24) | (u32::from(type_id) << 16) | entry_index;
         let resource = read_value_entry(
@@ -1095,22 +1124,24 @@ fn resolve_value_candidate_in_type(
     let target_entry_index = resource_id & 0xffff;
     let config = read_type_config(data, type_offset, header)?;
 
-    if target_entry_index >= entry_count {
-        return Ok(None);
+    let mut entry_offset = None;
+    for position in 0..entry_count {
+        let Some((entry_id, offset)) = type_entry_location(data, type_offset, header, position)?
+        else {
+            continue;
+        };
+        if entry_id == target_entry_index {
+            entry_offset = Some(offset);
+            break;
+        }
     }
-
-    let entry_offset_offset =
-        type_offset + header.header_size as usize + target_entry_index as usize * 4;
-    require_range(data, entry_offset_offset, 4, "resource entry offset")?;
-    let entry_offset = read_u32(data, entry_offset_offset)?;
-
-    if entry_offset == NO_ENTRY {
+    let Some(entry_offset) = entry_offset else {
         return Ok(None);
-    }
+    };
 
     let entry_base = type_offset
         .checked_add(entries_start)
-        .and_then(|value| value.checked_add(entry_offset as usize))
+        .and_then(|value| value.checked_add(entry_offset))
         .ok_or_else(|| WinedroidError::new("resource entry offset overflow"))?;
 
     if entry_base >= type_end {
@@ -1915,6 +1946,85 @@ mod tests {
     }
 
     #[test]
+    fn sparse_type_array_entry_resolves_by_nonzero_index_recorded_from_nusuk_resources() {
+        let data = minimal_resource_table_with_type_chunk(
+            string_pool(&["10", "50"]),
+            "array",
+            "decimal_places",
+            sparse_array_type_chunk(10, &[(VALUE_TYPE_STRING, 0), (VALUE_TYPE_STRING, 1)]),
+        );
+        let resource = resolve_resource_value(&data, 0x7f01_000a)
+            .expect("resource table should parse")
+            .expect("resource should resolve");
+
+        assert_eq!(
+            resource,
+            ResourceValue {
+                resource_id: 0x7f01_000a,
+                type_name: "array".to_owned(),
+                key_name: "decimal_places".to_owned(),
+                value: ResourcePrimitive::Array(vec![
+                    ResourcePrimitive::String("10".to_owned()),
+                    ResourcePrimitive::String("50".to_owned()),
+                ]),
+            }
+        );
+    }
+
+    #[test]
+    fn sparse_type_entry_found_by_name_with_nonzero_index_recorded_from_nusuk_resources() {
+        let data = minimal_resource_table_with_type_chunk(
+            string_pool(&["10", "50"]),
+            "array",
+            "decimal_places",
+            sparse_array_type_chunk(10, &[(VALUE_TYPE_STRING, 0), (VALUE_TYPE_STRING, 1)]),
+        );
+        let resource_id = find_resource_id(&data, "array", "decimal_places")
+            .expect("resource table should parse")
+            .expect("resource should be found");
+
+        assert_eq!(resource_id, 0x7f01_000a);
+    }
+
+    #[test]
+    fn sparse_type_file_resource_listed_in_index_recorded_from_nusuk_resources() {
+        let data = minimal_resource_table_with_type_chunk(
+            string_pool(&["res/drawable/icon.png"]),
+            "drawable",
+            "icon",
+            sparse_type_chunk(3, VALUE_TYPE_STRING, 0),
+        );
+        let files = resource_file_index(&data).expect("resource table should parse");
+
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].resource_id, 0x7f01_0003);
+        assert_eq!(files[0].path, "res/drawable/icon.png");
+    }
+
+    #[test]
+    fn offset16_type_entry_resolves_from_aosp_resource_types() {
+        let data = minimal_resource_table_with_type_chunk(
+            string_pool(&["Hello"]),
+            "string",
+            "app_name",
+            offset16_type_chunk(VALUE_TYPE_STRING, 0),
+        );
+        let resource = resolve_resource_value(&data, 0x7f01_0000)
+            .expect("resource table should parse")
+            .expect("resource should resolve");
+
+        assert_eq!(
+            resource,
+            ResourceValue {
+                resource_id: 0x7f01_0000,
+                type_name: "string".to_owned(),
+                key_name: "app_name".to_owned(),
+                value: ResourcePrimitive::String("Hello".to_owned()),
+            }
+        );
+    }
+
+    #[test]
     fn resolves_complex_style_bag_resource() {
         let data = minimal_resource_table_with_type_chunk(
             string_pool(&[]),
@@ -2441,6 +2551,54 @@ mod tests {
         chunk
     }
 
+    fn sparse_type_chunk(entry_index: u16, value_type: u8, value: u32) -> Vec<u8> {
+        let header_size = 20usize;
+        let entries_start = header_size + 4;
+        let chunk_size = entries_start + 16;
+        let mut chunk = Vec::new();
+        push_u16(&mut chunk, RES_TABLE_TYPE_TYPE);
+        push_u16(&mut chunk, header_size as u16);
+        push_u32(&mut chunk, chunk_size as u32);
+        chunk.push(0x01);
+        chunk.push(TYPE_FLAG_SPARSE);
+        push_u16(&mut chunk, 0);
+        push_u32(&mut chunk, 1);
+        push_u32(&mut chunk, entries_start as u32);
+        push_u32(&mut chunk, entry_index as u32);
+        push_u16(&mut chunk, 8);
+        push_u16(&mut chunk, 0);
+        push_u32(&mut chunk, 0);
+        push_u16(&mut chunk, 8);
+        chunk.push(0);
+        chunk.push(value_type);
+        push_u32(&mut chunk, value);
+        chunk
+    }
+
+    fn offset16_type_chunk(value_type: u8, value: u32) -> Vec<u8> {
+        let header_size = 20usize;
+        let entries_start = header_size + 2;
+        let chunk_size = entries_start + 16;
+        let mut chunk = Vec::new();
+        push_u16(&mut chunk, RES_TABLE_TYPE_TYPE);
+        push_u16(&mut chunk, header_size as u16);
+        push_u32(&mut chunk, chunk_size as u32);
+        chunk.push(0x01);
+        chunk.push(TYPE_FLAG_OFFSET16);
+        push_u16(&mut chunk, 0);
+        push_u32(&mut chunk, 1);
+        push_u32(&mut chunk, entries_start as u32);
+        push_u16(&mut chunk, 0);
+        push_u16(&mut chunk, 8);
+        push_u16(&mut chunk, 0);
+        push_u32(&mut chunk, 0);
+        push_u16(&mut chunk, 8);
+        chunk.push(0);
+        chunk.push(value_type);
+        push_u32(&mut chunk, value);
+        chunk
+    }
+
     fn array_type_chunk(values: &[(u8, u32)]) -> Vec<u8> {
         complex_type_chunk(None, values)
     }
@@ -2476,6 +2634,50 @@ mod tests {
         push_u32(&mut chunk, 1);
         push_u32(&mut chunk, 24);
         push_u32(&mut chunk, 0);
+        push_u16(&mut chunk, entry_size as u16);
+        push_u16(&mut chunk, ENTRY_FLAG_COMPLEX);
+        push_u32(&mut chunk, 0);
+        push_u32(&mut chunk, parent.unwrap_or(0));
+        push_u32(&mut chunk, values.len() as u32);
+
+        for (name, value_type, value) in values {
+            push_u32(&mut chunk, *name);
+            push_u16(&mut chunk, 8);
+            chunk.push(0);
+            chunk.push(*value_type);
+            push_u32(&mut chunk, *value);
+        }
+
+        chunk
+    }
+
+    fn sparse_array_type_chunk(entry_index: u16, values: &[(u8, u32)]) -> Vec<u8> {
+        let values = values
+            .iter()
+            .enumerate()
+            .map(|(index, (value_type, value))| (index as u32, *value_type, *value))
+            .collect::<Vec<_>>();
+        sparse_complex_type_chunk(entry_index, None, &values)
+    }
+
+    fn sparse_complex_type_chunk(
+        entry_index: u16,
+        parent: Option<u32>,
+        values: &[(u32, u8, u32)],
+    ) -> Vec<u8> {
+        let entry_size = 16usize;
+        let map_size = values.len() * 12;
+        let chunk_size = 24 + entry_size + map_size;
+        let mut chunk = Vec::new();
+        push_u16(&mut chunk, RES_TABLE_TYPE_TYPE);
+        push_u16(&mut chunk, 20);
+        push_u32(&mut chunk, chunk_size as u32);
+        chunk.push(0x01);
+        chunk.push(TYPE_FLAG_SPARSE);
+        push_u16(&mut chunk, 0);
+        push_u32(&mut chunk, 1);
+        push_u32(&mut chunk, 24);
+        push_u32(&mut chunk, entry_index as u32);
         push_u16(&mut chunk, entry_size as u16);
         push_u16(&mut chunk, ENTRY_FLAG_COMPLEX);
         push_u32(&mut chunk, 0);
