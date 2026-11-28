@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{Result, WinedroidError};
+use crate::mutf8::decode_mutf8_string;
 
 const DEX_MAGIC_PREFIX: &[u8; 4] = b"dex\n";
 const DEX_MAGIC_SUFFIX: u8 = 0;
@@ -1318,78 +1319,6 @@ fn read_string(data: &[u8], header: &DexHeader, string_index: u32) -> Result<Str
     decode_mutf8_string(&data[value_offset..value_end], utf16_size)
 }
 
-fn decode_mutf8_string(data: &[u8], expected_utf16_size: u32) -> Result<String> {
-    let mut code_units = Vec::new();
-    let mut offset = 0usize;
-
-    while offset < data.len() {
-        let byte = data[offset];
-
-        if byte == 0 {
-            return Err(WinedroidError::new(
-                "DEX MUTF-8 string contains an unexpected null byte",
-            ));
-        }
-
-        if byte & 0x80 == 0 {
-            code_units.push(u16::from(byte));
-            offset += 1;
-            continue;
-        }
-
-        if byte & 0xe0 == 0xc0 {
-            require_range(data, offset, 2, "DEX MUTF-8 two-byte sequence")?;
-            let second = data[offset + 1];
-            require_mutf8_continuation(second, offset + 1)?;
-
-            let value = (u16::from(byte & 0x1f) << 6) | u16::from(second & 0x3f);
-            code_units.push(value);
-            offset += 2;
-            continue;
-        }
-
-        if byte & 0xf0 == 0xe0 {
-            require_range(data, offset, 3, "DEX MUTF-8 three-byte sequence")?;
-            let second = data[offset + 1];
-            let third = data[offset + 2];
-            require_mutf8_continuation(second, offset + 1)?;
-            require_mutf8_continuation(third, offset + 2)?;
-
-            let value = (u16::from(byte & 0x0f) << 12)
-                | (u16::from(second & 0x3f) << 6)
-                | u16::from(third & 0x3f);
-            code_units.push(value);
-            offset += 3;
-            continue;
-        }
-
-        return Err(WinedroidError::new(format!(
-            "DEX MUTF-8 string contains unsupported byte 0x{byte:02x} at offset {offset}"
-        )));
-    }
-
-    if code_units.len() != expected_utf16_size as usize {
-        return Err(WinedroidError::new(format!(
-            "DEX MUTF-8 string decoded to {} UTF-16 code unit(s), expected {expected_utf16_size}",
-            code_units.len()
-        )));
-    }
-
-    String::from_utf16(&code_units).map_err(|error| {
-        WinedroidError::with_source("DEX MUTF-8 string is not valid UTF-16", error)
-    })
-}
-
-fn require_mutf8_continuation(byte: u8, offset: usize) -> Result<()> {
-    if byte & 0xc0 == 0x80 {
-        return Ok(());
-    }
-
-    Err(WinedroidError::new(format!(
-        "DEX MUTF-8 continuation byte at offset {offset} is invalid"
-    )))
-}
-
 fn find_null_byte(data: &[u8], offset: usize) -> Result<usize> {
     for index in offset..data.len() {
         if data[index] == 0 {
@@ -2230,21 +2159,6 @@ mod tests {
             error.to_string().contains("DEX magic"),
             "unexpected error: {error}"
         );
-    }
-
-    #[test]
-    fn decodes_mutf8_encoded_null() {
-        let value = decode_mutf8_string(&[0xc0, 0x80], 1).expect("string should decode");
-
-        assert_eq!(value, "\0");
-    }
-
-    #[test]
-    fn decodes_mutf8_surrogate_pair() {
-        let value = decode_mutf8_string(&[0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80], 2)
-            .expect("string should decode");
-
-        assert_eq!(value, "😀");
     }
 
     #[test]

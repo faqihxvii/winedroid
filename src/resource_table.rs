@@ -1675,7 +1675,7 @@ impl StringPool {
 }
 
 fn decode_utf8_string(data: &[u8]) -> Result<String> {
-    let (_, first_length_size) = read_utf8_length(data, 0)?;
+    let (utf16_length, first_length_size) = read_utf8_length(data, 0)?;
     let (byte_length, second_length_size) = read_utf8_length(data, first_length_size)?;
     let value_offset = first_length_size + second_length_size;
     let terminator_offset = value_offset + byte_length;
@@ -1686,10 +1686,8 @@ fn decode_utf8_string(data: &[u8]) -> Result<String> {
         return Err(WinedroidError::new("UTF-8 string is not null-terminated"));
     }
 
-    let value = std::str::from_utf8(&data[value_offset..terminator_offset])
-        .map_err(|error| WinedroidError::with_source("invalid UTF-8 string", error))?;
-
-    Ok(value.to_owned())
+    // cite: frameworks-base ResourceTypes.cpp#ResStringPool::stringAt
+    crate::mutf8::decode_mutf8_string(&data[value_offset..terminator_offset], utf16_length as u32)
 }
 
 fn decode_utf16_string(data: &[u8]) -> Result<String> {
@@ -1824,6 +1822,17 @@ mod tests {
                 value: "Welcome".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn decodes_mutf8_string_with_emoji_recorded_from_nusuk_resources() {
+        let data = [
+            0x07, 0x0b, b'%', b'1', b'$', b's', b' ', 0xed, 0xa0, 0xbc, 0xed, 0xbe, 0x89, 0x00,
+        ];
+
+        let decoded = decode_utf8_string(&data).expect("UTF-8 string should decode");
+
+        assert_eq!(decoded, "%1$s 🎉");
     }
 
     #[test]
