@@ -57,8 +57,7 @@ pub(crate) fn decode_mutf8_string(data: &[u8], expected_utf16_size: u32) -> Resu
         )));
     }
 
-    String::from_utf16(&code_units)
-        .map_err(|error| WinedroidError::with_source("MUTF-8 string is not valid UTF-16", error))
+    Ok(String::from_utf16_lossy(&code_units))
 }
 
 fn require_range(data: &[u8], offset: usize, length: usize, label: &str) -> Result<()> {
@@ -115,5 +114,12 @@ mod tests {
         .expect("string should decode");
 
         assert_eq!(value, "%1$s 🎉");
+    }
+
+    #[test]
+    fn decodes_mutf8_lone_surrogate_as_replacement_recorded_from_nusuk_resources() {
+        let value = decode_mutf8_string(&[0xed, 0xb4, 0x8a], 1).expect("string should decode");
+
+        assert_eq!(value, "\u{fffd}");
     }
 }
