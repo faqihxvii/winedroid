@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 PLATFORM_TAG="android-14.0.0_r1"
 
-FRAMEWORKS_BASE_PATHS=(core/java core/res graphics/java libs/androidfw)
+FRAMEWORKS_BASE_PATHS=(core/java core/res graphics/java libs/androidfw services/core/java)
 
 LIBCORE_PATHS=(ojluni/src/main luni/src/main)
 
@@ -19,7 +19,7 @@ BIONIC_PATHS=(libc linker docs)
 FRAMEWORKS_NATIVE_PATHS=(libs/input include)
 
 CTS_PATHS=(tests/tests/view tests/tests/widget tests/tests/text
-           tests/tests/graphics tests/tests/content)
+           tests/tests/graphics tests/tests/content tests/tests/database)
 
 ANDROIDX_BRANCH="androidx-main"
 ANDROIDX_PATHS=(appcompat activity fragment core compose room sqlite datastore lifecycle)
