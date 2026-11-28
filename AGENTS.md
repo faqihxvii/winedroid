@@ -61,7 +61,8 @@ The only permitted comment form:
     // cite: <repo> <FileName>#<anchor>[, <anchor>...]
 
 - <repo> is a directory under ~/Dev/android-ref (androidx, frameworks-base,
-  libcore, art, dalvik, bionic, frameworks-native, cts).
+  libcore, art, dalvik, bionic, frameworks-native, cts, kotlin,
+  connectivity).
 - <FileName> is the bare file name; <anchor> is a method, field, constant,
   or attribute name inside it. Every part must be findable with rg inside
   the reference checkout. No line numbers — they rot when the pin moves.
@@ -115,6 +116,12 @@ Android behavior is never guessed, remembered, or inferred. It is read.
       semantics.
     - cts/ — Compatibility Test Suite subsets (view, widget, text,
       graphics, content): the first place to look for test oracles.
+    - kotlin/ — the Kotlin language repository (libraries/stdlib): the
+      reference for kotlin-stdlib behavior apps depend on (Lazy, StringsKt).
+    - connectivity/ — the Connectivity Mainline module
+      (packages/modules/Connectivity): the reference for android.net
+      framework classes that moved out of frameworks-base
+      (ConnectivityManager and its nested NetworkCallback).
 - Before implementing or changing any framework contract, read the real
   implementation in the reference checkout and write down its actual decision
   inputs: which theme attributes, flags, defaults, and ordering it uses.

@@ -20,6 +20,8 @@ ALLOWED_REPOSITORIES = (
     "bionic",
     "frameworks-native",
     "cts",
+    "kotlin",
+    "connectivity",
 )
 
 C_LIKE_LANGUAGES = {

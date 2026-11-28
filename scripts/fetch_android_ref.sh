@@ -8,6 +8,8 @@ PLATFORM_TAG="android-14.0.0_r1"
 
 FRAMEWORKS_BASE_PATHS=(core/java core/res graphics/java libs/androidfw services/core/java)
 
+CONNECTIVITY_PATHS=(framework/src/android/net)
+
 LIBCORE_PATHS=(ojluni/src/main luni/src/main)
 
 ART_PATHS=(runtime libdexfile)
@@ -23,6 +25,9 @@ CTS_PATHS=(tests/tests/view tests/tests/widget tests/tests/text
 
 ANDROIDX_BRANCH="androidx-main"
 ANDROIDX_PATHS=(appcompat activity fragment core compose room sqlite datastore lifecycle)
+
+KOTLIN_BRANCH="master"
+KOTLIN_PATHS=(libraries/stdlib/src/kotlin/util libraries/stdlib/src/kotlin/text libraries/stdlib/jvm/src/kotlin/util)
 
 fetch_sparse() {
     local url="$1" dest="$2" ref="$3"
@@ -42,6 +47,9 @@ mkdir -p "$REF_ROOT"
 
 fetch_sparse https://android.googlesource.com/platform/frameworks/base \
     "$REF_ROOT/frameworks-base" "$PLATFORM_TAG" "${FRAMEWORKS_BASE_PATHS[@]}"
+
+fetch_sparse https://android.googlesource.com/platform/packages/modules/Connectivity \
+    "$REF_ROOT/connectivity" "$PLATFORM_TAG" "${CONNECTIVITY_PATHS[@]}"
 
 fetch_sparse https://android.googlesource.com/platform/libcore \
     "$REF_ROOT/libcore" "$PLATFORM_TAG" "${LIBCORE_PATHS[@]}"
@@ -63,6 +71,9 @@ fetch_sparse https://android.googlesource.com/platform/cts \
 
 fetch_sparse https://android.googlesource.com/platform/frameworks/support \
     "$REF_ROOT/androidx" "$ANDROIDX_BRANCH" "${ANDROIDX_PATHS[@]}"
+
+fetch_sparse https://github.com/JetBrains/kotlin.git \
+    "$REF_ROOT/kotlin" "$KOTLIN_BRANCH" "${KOTLIN_PATHS[@]}"
 
 "$SCRIPT_DIR/materialize_android_ref_repositories.sh" "$REF_ROOT"
 
