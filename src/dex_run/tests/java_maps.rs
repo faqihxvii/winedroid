@@ -748,6 +748,63 @@ fn builtin_hash_map_put_stores_value_for_later_get() {
 }
 
 #[test]
+fn builtin_concurrent_map_put_if_absent_keeps_existing_value_from_libcore_concurrent_map() {
+    let program = DexProgram::new(Vec::new());
+    let put_if_absent = DexMethodId {
+        class_descriptor: "Ljava/util/concurrent/ConcurrentMap;".to_owned(),
+        name: "putIfAbsent".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLL".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: vec![
+                "Ljava/lang/Object;".to_owned(),
+                "Ljava/lang/Object;".to_owned(),
+            ],
+        },
+    };
+    let get = DexMethodId {
+        class_descriptor: "Ljava/util/concurrent/ConcurrentHashMap;".to_owned(),
+        name: "get".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: vec!["Ljava/lang/Object;".to_owned()],
+        },
+    };
+    let map = program.allocate_object("Ljava/util/concurrent/ConcurrentHashMap;".to_owned());
+    let key = DexValue::String(std::rc::Rc::from("key"));
+    let first = DexValue::String(std::rc::Rc::from("first"));
+    let second = DexValue::String(std::rc::Rc::from("second"));
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &put_if_absent,
+            Some(&test_invocation(vec![
+                map.clone(),
+                key.clone(),
+                first.clone()
+            ]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::Null))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &put_if_absent,
+            Some(&test_invocation(vec![
+                map.clone(),
+                key.clone(),
+                second.clone()
+            ]))
+        ),
+        Some(DexExecutionResult::Value(first.clone()))
+    );
+    assert_eq!(
+        program.invoke_builtin_method(&get, Some(&test_invocation(vec![map, key]))),
+        Some(DexExecutionResult::Value(first))
+    );
+}
+
+#[test]
 fn builtin_map_entry_set_iterates_stored_entries() {
     let program = DexProgram::new(Vec::new());
     let map_put = DexMethodId {

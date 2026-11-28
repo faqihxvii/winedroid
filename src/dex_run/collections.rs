@@ -44,6 +44,34 @@ impl DexProgram {
         )
     }
 
+    // cite: libcore ConcurrentMap.java#putIfAbsent
+    pub(super) fn hash_map_put_if_absent(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 3 {
+            return None;
+        }
+
+        let map_key = map_identity_key(&invocation.arguments[0]);
+        let entry_key = self.map_storage_entry_key(&invocation.arguments[1]);
+        let value = invocation.arguments[2].clone();
+
+        let mut runtime = self.runtime.borrow_mut();
+        if let Some(previous) = runtime
+            .map_entries
+            .get(&(map_key.clone(), entry_key.clone()))
+        {
+            return Some(previous.clone());
+        }
+
+        runtime.map_entry_keys.insert(
+            (map_key.clone(), entry_key.clone()),
+            invocation.arguments[1].clone(),
+        );
+
+        runtime.map_entries.insert((map_key, entry_key), value);
+
+        Some(DexValue::Null)
+    }
+
     pub(super) fn remove_hash_map_value(&self, invocation: &DexInvocation) -> Option<DexValue> {
         if invocation.arguments.len() != 2 {
             return None;
@@ -1608,7 +1636,7 @@ impl DexProgram {
             })
     }
 
-    fn create_value_iterator_with_position(
+    pub(super) fn create_value_iterator_with_position(
         &self,
         values: Vec<DexValue>,
         position: usize,

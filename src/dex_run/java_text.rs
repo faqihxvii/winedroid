@@ -2257,6 +2257,55 @@ impl DexProgram {
         }
     }
 
+    // cite: libcore String.java#toCharArray
+    pub(super) fn string_to_char_array(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+
+        let text = self.string_text(&invocation.arguments[0])?;
+        let units = text
+            .encode_utf16()
+            .map(|unit| DexValue::Int(i32::from(unit)))
+            .collect();
+
+        Some(self.allocate_filled_array("[C".to_owned(), units))
+    }
+
+    // cite: libcore String.java#getBytes
+    pub(super) fn string_get_bytes(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+
+        let text = self.string_text(&invocation.arguments[0])?;
+        let charset = charset_name_from_value(&invocation.arguments[1])?;
+        let bytes = string_to_bytes(&text, &charset)?;
+
+        Some(
+            self.allocate_filled_array(
+                "[B".to_owned(),
+                bytes
+                    .into_iter()
+                    .map(|byte| DexValue::Int(i32::from(byte)))
+                    .collect(),
+            ),
+        )
+    }
+
+    // cite: libcore String.java#valueOf
+    pub(super) fn string_value_of_char_array(&self, invocation: &DexInvocation) -> Option<String> {
+        if invocation.arguments.len() != 3 {
+            return None;
+        }
+
+        self.char_array_string(
+            &invocation.arguments[0],
+            invocation.arguments[1].clone(),
+            invocation.arguments[2].clone(),
+        )
+    }
+
     pub(super) fn string_equals(&self, invocation: &DexInvocation) -> Option<i32> {
         if invocation.arguments.len() != 2 {
             return None;
@@ -2549,6 +2598,26 @@ impl DexProgram {
         let value = self.string_text(&invocation.arguments[0])?;
 
         Some(i32::from(value.is_empty()))
+    }
+
+    // cite: kotlin Strings.kt#isNullOrBlank
+    pub(super) fn kotlin_strings_is_null_or_blank(
+        &self,
+        invocation: &DexInvocation,
+    ) -> Option<i32> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+
+        if matches!(invocation.arguments[0], DexValue::Null) {
+            return Some(1);
+        }
+
+        let value = self.string_text(&invocation.arguments[0])?;
+
+        Some(i32::from(
+            value.chars().all(|character| character.is_whitespace()),
+        ))
     }
 
     pub(super) fn string_to_lower_case_locale(&self, invocation: &DexInvocation) -> Option<String> {

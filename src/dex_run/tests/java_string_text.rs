@@ -116,6 +116,80 @@ fn builtin_break_iterator_next_walks_stored_boundaries_until_done() {
 }
 
 #[test]
+fn builtin_string_to_char_array_returns_utf16_units_from_libcore_string() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/lang/String;".to_owned(),
+        name: "toCharArray".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "[C".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+
+    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(
+        &method,
+        Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+            "a🎉",
+        ))])),
+    ) else {
+        panic!("String.toCharArray() should allocate a char array");
+    };
+
+    assert_eq!(value_class_descriptor(&array), Some("[C"));
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .array_entries
+            .get(&map_identity_key(&array)),
+        Some(&vec![
+            DexValue::Int(0x61),
+            DexValue::Int(0xd83c),
+            DexValue::Int(0xdf89),
+        ])
+    );
+    assert_eq!(program.array_length(&array), Some(3));
+}
+
+#[test]
+fn builtin_string_value_of_char_array_returns_substring_from_libcore_string() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/lang/String;".to_owned(),
+        name: "valueOf".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L[II".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: vec!["[C".to_owned(), "I".to_owned(), "I".to_owned()],
+        },
+    };
+    let array = program.allocate_filled_array(
+        "[C".to_owned(),
+        vec![
+            DexValue::Int('h' as i32),
+            DexValue::Int('i' as i32),
+            DexValue::Int('!' as i32),
+        ],
+    );
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![
+                array,
+                DexValue::Int(1),
+                DexValue::Int(2),
+            ]))
+        ),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("i!")
+        )))
+    );
+}
+
+#[test]
 fn builtin_string_value_of_char_returns_one_character_string() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
@@ -2043,5 +2117,115 @@ fn builtin_string_builder_append_long_formats_decimal_value() {
         Some(DexExecutionResult::Value(DexValue::String(
             std::rc::Rc::from("-42")
         )))
+    );
+}
+
+#[test]
+fn builtin_kotlin_strings_kt_e1_is_null_or_blank_from_kotlin_strings() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Lkotlin/text/StringsKt;".to_owned(),
+        name: "e1".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "ZL".to_owned(),
+            return_type: "Z".to_owned(),
+            parameters: vec!["Ljava/lang/CharSequence;".to_owned()],
+        },
+    };
+    let cases: Vec<(DexValue, i32)> = vec![
+        (DexValue::Null, 1),
+        (DexValue::String(std::rc::Rc::from("")), 1),
+        (DexValue::String(std::rc::Rc::from("   ")), 1),
+        (DexValue::String(std::rc::Rc::from("x")), 0),
+        (DexValue::String(std::rc::Rc::from(" x ")), 0),
+    ];
+
+    for (argument, expected) in cases {
+        assert_eq!(
+            program.invoke_builtin_method(&method, Some(&test_invocation(vec![argument]))),
+            Some(DexExecutionResult::Int(expected)),
+        );
+    }
+}
+
+// cite: libcore String.java#getBytes
+#[test]
+fn builtin_string_get_bytes_encodes_utf8_and_latin1_from_libcore_string() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/lang/String;".to_owned(),
+        name: "getBytes".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "[B".to_owned(),
+            parameters: vec!["Ljava/nio/charset/Charset;".to_owned()],
+        },
+    };
+    let utf8 = DexValue::Reference(std::rc::Rc::from("Ljava/nio/charset/Charset;:UTF-8"));
+    let latin1 = DexValue::Reference(std::rc::Rc::from("Ljava/nio/charset/Charset;:ISO-8859-1"));
+    let ascii = DexValue::Reference(std::rc::Rc::from("Ljava/nio/charset/Charset;:US-ASCII"));
+
+    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(
+        &method,
+        Some(&test_invocation(vec![
+            DexValue::String(std::rc::Rc::from("a🎉")),
+            utf8,
+        ])),
+    ) else {
+        panic!("String.getBytes(UTF-8) should allocate a byte array");
+    };
+
+    assert_eq!(value_class_descriptor(&array), Some("[B"));
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .array_entries
+            .get(&map_identity_key(&array)),
+        Some(&vec![
+            DexValue::Int(0x61),
+            DexValue::Int(0xF0),
+            DexValue::Int(0x9F),
+            DexValue::Int(0x8E),
+            DexValue::Int(0x89),
+        ]),
+    );
+
+    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(
+        &method,
+        Some(&test_invocation(vec![
+            DexValue::String(std::rc::Rc::from("é")),
+            latin1,
+        ])),
+    ) else {
+        panic!("String.getBytes(ISO-8859-1) should allocate a byte array");
+    };
+
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .array_entries
+            .get(&map_identity_key(&array)),
+        Some(&vec![DexValue::Int(0xE9)]),
+    );
+
+    let Some(DexExecutionResult::Value(array)) = program.invoke_builtin_method(
+        &method,
+        Some(&test_invocation(vec![
+            DexValue::String(std::rc::Rc::from("é")),
+            ascii,
+        ])),
+    ) else {
+        panic!("String.getBytes(US-ASCII) should allocate a byte array");
+    };
+
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .array_entries
+            .get(&map_identity_key(&array)),
+        Some(&vec![DexValue::Int(0x3F)]),
     );
 }

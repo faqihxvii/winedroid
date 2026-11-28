@@ -8,6 +8,28 @@ pub(super) fn normalize_class_name(class_name: &str) -> String {
     format!("L{};", class_name.replace('.', "/"))
 }
 
+// cite: libcore ServiceLoader.java#parseLine
+pub(super) fn parse_service_provider_names(bytes: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut names = Vec::new();
+
+    for line in text.lines() {
+        let line = match line.find('#') {
+            Some(index) => &line[..index],
+            None => line,
+        };
+        let line = line.trim();
+        if line.is_empty() || line.contains(' ') || line.contains('\t') {
+            continue;
+        }
+        if !names.contains(&line.to_owned()) {
+            names.push(line.to_owned());
+        }
+    }
+
+    names
+}
+
 pub(super) fn instance_field_owner_key(value: &DexValue) -> Option<String> {
     match value {
         DexValue::Object(value) => Some(format!("object:{}", value.id)),
@@ -277,4 +299,56 @@ pub(super) fn utf16_string_slice(value: &str, start: i32, end: i32) -> Option<St
     }
 
     String::from_utf16(&units[start..end]).ok()
+}
+
+// cite: libcore Charset.java#US-ASCII, ISO-8859-1, UTF-8, UTF-16BE, UTF-16LE, UTF-16, ISO646-US, ISO-LATIN-1
+pub(super) fn charset_canonical_name(name: &str) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "utf-8" | "utf8" | "unicode-1-1-utf-8" => Some("UTF-8"),
+        "us-ascii" | "ascii" | "iso646-us" => Some("US-ASCII"),
+        "iso-8859-1" | "iso8859-1" | "iso-latin-1" | "latin1" => Some("ISO-8859-1"),
+        "utf-16" | "utf16" => Some("UTF-16"),
+        "utf-16be" | "x-utf-16be" => Some("UTF-16BE"),
+        "utf-16le" | "x-utf-16le" => Some("UTF-16LE"),
+        _ => None,
+    }
+}
+
+// cite: libcore Charset.java#forName
+pub(super) fn charset_name_from_value(value: &DexValue) -> Option<String> {
+    let DexValue::Reference(reference) = value else {
+        return None;
+    };
+    let (descriptor, name) = reference.split_once(':')?;
+    if descriptor != "Ljava/nio/charset/Charset;" {
+        return None;
+    }
+
+    charset_canonical_name(name).map(str::to_owned)
+}
+
+// cite: libcore String.java#getBytes
+// cite: libcore Charset.java#encode
+pub(super) fn string_to_bytes(text: &str, charset: &str) -> Option<Vec<u8>> {
+    match charset {
+        "UTF-8" => Some(text.as_bytes().to_vec()),
+        "US-ASCII" => Some(
+            text.chars()
+                .map(|c| if (c as u32) < 0x80 { c as u8 } else { b'?' })
+                .collect(),
+        ),
+        "ISO-8859-1" => Some(
+            text.chars()
+                .map(|c| if (c as u32) <= 0xFF { c as u8 } else { b'?' })
+                .collect(),
+        ),
+        "UTF-16BE" => Some(text.encode_utf16().flat_map(u16::to_be_bytes).collect()),
+        "UTF-16LE" => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        "UTF-16" => {
+            let mut bytes = vec![0xFE, 0xFF];
+            bytes.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
+            Some(bytes)
+        }
+        _ => None,
+    }
 }

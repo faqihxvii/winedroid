@@ -19,6 +19,12 @@ pub(super) struct RuntimeSubList {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub(super) struct LazyState {
+    pub(super) initializer: DexValue,
+    pub(super) value: Option<DexValue>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct AdapterItemClick {
     pub(super) list_view: DexValue,
     pub(super) position: i32,
@@ -48,6 +54,8 @@ pub(super) struct DexRuntimeState {
     pub(super) iterator_positions: HashMap<String, usize>,
     pub(super) iterator_sources: HashMap<String, String>,
     pub(super) iterator_last_returned_indices: HashMap<String, usize>,
+    pub(super) service_loader_services: HashMap<String, String>,
+    pub(super) lazy_states: HashMap<String, LazyState>,
     pub(super) array_entries: HashMap<String, Vec<DexValue>>,
     pub(super) json_entries: HashMap<(String, String), DexValue>,
     pub(super) content_values_entries: HashMap<(String, String), DexValue>,
@@ -326,6 +334,8 @@ impl DexRuntimeState {
             iterator_positions: HashMap::new(),
             iterator_sources: HashMap::new(),
             iterator_last_returned_indices: HashMap::new(),
+            service_loader_services: HashMap::new(),
+            lazy_states: HashMap::new(),
             array_entries: HashMap::new(),
             json_entries: HashMap::new(),
             content_values_entries: HashMap::new(),

@@ -67,6 +67,41 @@ impl DexProgram {
             )));
         }
 
+        // cite: libcore String.java#toCharArray
+        if method.class_descriptor == "Ljava/lang/String;"
+            && method.name == "toCharArray"
+            && method.proto.descriptor_is("()[C")
+        {
+            let invocation = invocation?;
+            let value = self.string_to_char_array(invocation)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
+        // cite: libcore String.java#getBytes
+        if method.class_descriptor == "Ljava/lang/String;"
+            && method.name == "getBytes"
+            && method.proto.descriptor_is("(Ljava/nio/charset/Charset;)[B")
+        {
+            let invocation = invocation?;
+            let value = self.string_get_bytes(invocation)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
+        // cite: libcore String.java#valueOf
+        if method.class_descriptor == "Ljava/lang/String;"
+            && method.name == "valueOf"
+            && method.proto.descriptor_is("([CII)Ljava/lang/String;")
+        {
+            let invocation = invocation?;
+            let value = self.string_value_of_char_array(invocation)?;
+
+            return Some(DexExecutionResult::Value(DexValue::String(
+                std::rc::Rc::from(value),
+            )));
+        }
+
         if method.class_descriptor == "Ljava/lang/String;"
             && method.name == "valueOf"
             && method
@@ -143,6 +178,17 @@ impl DexProgram {
             return Some(DexExecutionResult::Value(DexValue::String(
                 std::rc::Rc::from(value),
             )));
+        }
+
+        // cite: kotlin Strings.kt#isNullOrBlank
+        if method.class_descriptor == "Lkotlin/text/StringsKt;"
+            && method.name == "e1"
+            && method.proto.descriptor_is("(Ljava/lang/CharSequence;)Z")
+        {
+            let invocation = invocation?;
+            let value = self.kotlin_strings_is_null_or_blank(invocation)?;
+
+            return Some(DexExecutionResult::Int(value));
         }
 
         if method.class_descriptor == "Ljava/lang/String;"

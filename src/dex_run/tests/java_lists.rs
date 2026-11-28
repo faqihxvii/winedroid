@@ -2041,6 +2041,54 @@ fn builtin_collections_empty_list_returns_empty_list() {
 }
 
 #[test]
+fn builtin_kotlin_collections_kt_empty_list_returns_shared_empty_list_from_libcore_collections() {
+    let program = DexProgram::new(Vec::new());
+    let kotlin_empty_list = DexMethodId {
+        class_descriptor: "Lkotlin/collections/CollectionsKt;".to_owned(),
+        name: "emptyList".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/util/List;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let java_empty_list = DexMethodId {
+        class_descriptor: "Ljava/util/Collections;".to_owned(),
+        name: "emptyList".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/util/List;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let list_size = DexMethodId {
+        class_descriptor: "Ljava/util/List;".to_owned(),
+        name: "size".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "I".to_owned(),
+            return_type: "I".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let Some(DexExecutionResult::Value(list)) =
+        program.invoke_builtin_method(&kotlin_empty_list, None)
+    else {
+        panic!("CollectionsKt.emptyList did not return a list reference");
+    };
+    let Some(DexExecutionResult::Value(java_list)) =
+        program.invoke_builtin_method(&java_empty_list, None)
+    else {
+        panic!("Collections.emptyList did not return a list reference");
+    };
+
+    assert_eq!(list, java_list);
+    assert_eq!(
+        program.invoke_builtin_method(&list_size, Some(&test_invocation(vec![list]))),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+#[test]
 fn java_array_list_collection_constructor_accepts_collections_empty_list() {
     let program = DexProgram::new(Vec::new());
     let empty_list = DexMethodId {

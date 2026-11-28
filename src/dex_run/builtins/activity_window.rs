@@ -443,6 +443,18 @@ impl DexProgram {
             return Some(DexExecutionResult::Void);
         }
 
+        // cite: frameworks-base Application.java#registerActivityLifecycleCallbacks
+        if method.class_descriptor == "Landroid/app/Application;"
+            && method.name == "registerActivityLifecycleCallbacks"
+            && method.proto.descriptor()
+                == "(Landroid/app/Application$ActivityLifecycleCallbacks;)V"
+        {
+            let invocation = invocation?;
+            self.register_activity_lifecycle_callback(invocation)?;
+
+            return Some(DexExecutionResult::Void);
+        }
+
         if method.class_descriptor == "Landroid/app/Activity;"
             && method.name == "getFragmentManager"
             && method

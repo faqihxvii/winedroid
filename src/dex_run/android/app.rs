@@ -815,13 +815,26 @@ impl DexProgram {
         depth: usize,
     ) -> Result<()> {
         let activity_key = map_identity_key(activity_receiver);
-        let callbacks = self
+        let mut callbacks = self
             .runtime
             .borrow()
             .activity_lifecycle_callbacks
             .get(&activity_key)
             .cloned()
             .unwrap_or_default();
+        // cite: frameworks-base Application.java#dispatchActivityCreated
+        let application_key = map_identity_key(&self.application_value());
+        if application_key != activity_key {
+            if let Some(application_callbacks) = self
+                .runtime
+                .borrow()
+                .activity_lifecycle_callbacks
+                .get(&application_key)
+                .cloned()
+            {
+                callbacks.extend(application_callbacks);
+            }
+        }
 
         for callback in callbacks {
             self.dispatch_single_activity_lifecycle_callback(

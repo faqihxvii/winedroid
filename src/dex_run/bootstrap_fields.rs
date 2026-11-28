@@ -1717,6 +1717,22 @@ pub(in crate::dex_run) fn bootstrap_static_field(field: &DexFieldId) -> Option<D
         )));
     }
 
+    // cite: libcore File.java#separator, separatorChar, pathSeparator, pathSeparatorChar
+    if field.class_descriptor == "Ljava/io/File;" {
+        let value = match (field.name.as_str(), field.type_descriptor.as_str()) {
+            ("separator", "Ljava/lang/String;") => Some(DexValue::String(std::rc::Rc::from("/"))),
+            ("separatorChar", "C") => Some(DexValue::Int('/' as i32)),
+            ("pathSeparator", "Ljava/lang/String;") => {
+                Some(DexValue::String(std::rc::Rc::from(":")))
+            }
+            ("pathSeparatorChar", "C") => Some(DexValue::Int(':' as i32)),
+            _ => None,
+        };
+        if let Some(value) = value {
+            return Some(value);
+        }
+    }
+
     None
 }
 
@@ -1823,6 +1839,38 @@ mod tests {
                 program.read_bootstrap_instance_field(&metrics, &field),
                 Some(DexValue::Float(0.0))
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod file_separator_tests {
+    use super::*;
+
+    // cite: libcore File.java#separator, separatorChar, pathSeparator, pathSeparatorChar
+    #[test]
+    fn bootstrap_file_separator_fields_use_unix_separators_from_libcore_file() {
+        for (name, type_descriptor, expected) in [
+            (
+                "separator",
+                "Ljava/lang/String;",
+                DexValue::String(std::rc::Rc::from("/")),
+            ),
+            ("separatorChar", "C", DexValue::Int('/' as i32)),
+            (
+                "pathSeparator",
+                "Ljava/lang/String;",
+                DexValue::String(std::rc::Rc::from(":")),
+            ),
+            ("pathSeparatorChar", "C", DexValue::Int(':' as i32)),
+        ] {
+            let field = DexFieldId {
+                class_descriptor: "Ljava/io/File;".to_owned(),
+                type_descriptor: type_descriptor.to_owned(),
+                name: name.to_owned(),
+            };
+
+            assert_eq!(bootstrap_static_field(&field), Some(expected));
         }
     }
 }

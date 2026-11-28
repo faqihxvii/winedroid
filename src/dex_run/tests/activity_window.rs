@@ -114,6 +114,44 @@ fn builtin_activity_lifecycle_callback_registration_returns_void() {
 }
 
 #[test]
+fn builtin_application_lifecycle_callback_registration_from_frameworks_base_application() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Landroid/app/Application;".to_owned(),
+        name: "registerActivityLifecycleCallbacks".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "VL".to_owned(),
+            return_type: "V".to_owned(),
+            parameters: vec!["Landroid/app/Application$ActivityLifecycleCallbacks;".to_owned()],
+        },
+    };
+    let application = DexValue::Reference(std::rc::Rc::from("Landroid/app/Application;:test"));
+    let callback = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/app/Application$ActivityLifecycleCallbacks;:test",
+    ));
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![
+                application.clone(),
+                callback.clone()
+            ]))
+        ),
+        Some(DexExecutionResult::Void)
+    );
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .activity_lifecycle_callbacks
+            .get(&map_identity_key(&application))
+            .cloned(),
+        Some(vec![callback])
+    );
+}
+
+#[test]
 fn builtin_activity_get_fragment_manager_returns_reference() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {

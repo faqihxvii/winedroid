@@ -20,6 +20,14 @@ impl DexProgram {
             return Some(DexExecutionResult::Value(DexValue::Null));
         }
 
+        // cite: connectivity ConnectivityManager.java#NetworkCallback
+        if method.class_descriptor == "Landroid/net/ConnectivityManager$NetworkCallback;"
+            && method.name == "<init>"
+            && method.proto.descriptor_is("()V")
+        {
+            return Some(DexExecutionResult::Void);
+        }
+
         None
     }
 }

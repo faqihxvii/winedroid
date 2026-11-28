@@ -8,6 +8,27 @@ impl DexProgram {
         method: &DexMethodId,
         invocation: Option<&DexInvocation>,
     ) -> Option<DexExecutionResult> {
+        // cite: libcore Charset.java#forName
+        if method.class_descriptor == "Ljava/nio/charset/Charset;"
+            && method.name == "forName"
+            && method
+                .proto
+                .descriptor_is("(Ljava/lang/String;)Ljava/nio/charset/Charset;")
+        {
+            let invocation = invocation?;
+            if invocation.arguments.len() != 1 {
+                return None;
+            }
+            let DexValue::String(name) = &invocation.arguments[0] else {
+                return None;
+            };
+            let canonical = charset_canonical_name(name)?;
+
+            return Some(DexExecutionResult::Value(DexValue::Reference(
+                std::rc::Rc::from(format!("Ljava/nio/charset/Charset;:{canonical}")),
+            )));
+        }
+
         if method.class_descriptor == "Ljava/io/File;"
             && method.name == "<init>"
             && method

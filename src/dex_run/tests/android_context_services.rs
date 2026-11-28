@@ -21,7 +21,7 @@ fn builtin_context_get_system_service_returns_named_reference() {
     assert_eq!(
         program.invoke_builtin_method(&method, Some(&invocation)),
         Some(DexExecutionResult::Value(DexValue::Reference(
-            std::rc::Rc::from("Landroid/content/SystemService;:connectivity")
+            std::rc::Rc::from("Landroid/net/ConnectivityManager;:connectivity")
         )))
     );
 }
@@ -142,6 +142,34 @@ fn frameworks_system_service_registry_returns_window_manager_impl() {
         Some(DexExecutionResult::Value(expected.clone()))
     );
     assert!(program.value_matches_type(&expected, "Landroid/view/WindowManager;"));
+}
+
+// cite: frameworks-base SystemServiceRegistry.java#JOB_SCHEDULER_SERVICE, JobScheduler
+#[test]
+fn frameworks_system_service_registry_returns_typed_job_scheduler() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Landroid/content/Context;".to_owned(),
+        name: "getSystemService".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/lang/Object;".to_owned(),
+            parameters: vec!["Ljava/lang/String;".to_owned()],
+        },
+    };
+    let invocation = test_invocation(vec![
+        DexValue::Reference(std::rc::Rc::from("context")),
+        DexValue::String(std::rc::Rc::from("jobscheduler")),
+    ]);
+    let expected = DexValue::Reference(std::rc::Rc::from(
+        "Landroid/app/job/JobScheduler;:jobscheduler",
+    ));
+
+    assert_eq!(
+        program.invoke_builtin_method(&method, Some(&invocation)),
+        Some(DexExecutionResult::Value(expected.clone()))
+    );
+    assert!(program.value_matches_type(&expected, "Landroid/app/job/JobScheduler;"));
 }
 
 #[test]

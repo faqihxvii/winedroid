@@ -9,6 +9,7 @@ mod android_content_storage;
 mod android_context_services;
 mod android_graphics;
 mod android_layout_menu;
+mod android_net;
 mod android_platform_misc;
 mod android_text_image;
 mod android_view_core;

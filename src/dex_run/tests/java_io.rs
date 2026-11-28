@@ -1603,3 +1603,61 @@ impl Drop for GuestIoFixture {
         fs::remove_dir_all(&self.root).ok();
     }
 }
+
+// cite: libcore Charset.java#forName
+#[test]
+fn builtin_nio_charset_for_name_returns_named_charset_from_libcore_charset() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/nio/charset/Charset;".to_owned(),
+        name: "forName".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/nio/charset/Charset;".to_owned(),
+            parameters: vec!["Ljava/lang/String;".to_owned()],
+        },
+    };
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+                "UTF-8"
+            ))])),
+        ),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Ljava/nio/charset/Charset;:UTF-8")
+        ))),
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+                "utf8"
+            ))])),
+        ),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Ljava/nio/charset/Charset;:UTF-8")
+        ))),
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+                "ISO-8859-1"
+            ))])),
+        ),
+        Some(DexExecutionResult::Value(DexValue::Reference(
+            std::rc::Rc::from("Ljava/nio/charset/Charset;:ISO-8859-1")
+        ))),
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &method,
+            Some(&test_invocation(vec![DexValue::String(std::rc::Rc::from(
+                "KOI8-R"
+            ))])),
+        ),
+        None,
+    );
+}

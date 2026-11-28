@@ -248,6 +248,16 @@ impl DexProgram {
             return Some(DexExecutionResult::Value(value));
         }
 
+        // cite: libcore Collections.java#emptyList
+        if method.class_descriptor == "Lkotlin/collections/CollectionsKt;"
+            && method.name == "emptyList"
+            && method.proto.descriptor_is("()Ljava/util/List;")
+        {
+            let value = self.collections_empty_list();
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
         if method.class_descriptor == "Ljava/util/Collections;"
             && method.name == "reverse"
             && method.proto.descriptor_is("(Ljava/util/List;)V")
@@ -750,6 +760,20 @@ impl DexProgram {
         {
             let invocation = invocation?;
             let previous = self.write_hash_map_value(invocation)?;
+
+            return Some(DexExecutionResult::Value(previous));
+        }
+
+        // cite: libcore ConcurrentMap.java#putIfAbsent
+        if matches!(
+            method.class_descriptor.as_str(),
+            "Ljava/util/concurrent/ConcurrentMap;" | "Ljava/util/concurrent/ConcurrentHashMap;"
+        ) && method.name == "putIfAbsent"
+            && method.proto.descriptor()
+                == "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+        {
+            let invocation = invocation?;
+            let previous = self.hash_map_put_if_absent(invocation)?;
 
             return Some(DexExecutionResult::Value(previous));
         }

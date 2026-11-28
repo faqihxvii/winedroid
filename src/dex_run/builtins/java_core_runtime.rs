@@ -1635,6 +1635,79 @@ impl DexProgram {
             )));
         }
 
+        // cite: libcore ServiceLoader.java#load
+        if method.class_descriptor == "Ljava/util/ServiceLoader;"
+            && method.name == "load"
+            && matches!(
+                method.proto.descriptor().as_str(),
+                "(Ljava/lang/Class;)Ljava/util/ServiceLoader;"
+                    | "(Ljava/lang/Class;Ljava/lang/ClassLoader;)Ljava/util/ServiceLoader;"
+            )
+        {
+            let invocation = invocation?;
+            let value = self.service_loader_load(invocation)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
+        // cite: kotlin LazyJVM.kt#lazy
+        if method.class_descriptor == "Lkotlin/LazyKt;"
+            && method.name == "lazy"
+            && method
+                .proto
+                .descriptor_is("(Lkotlin/jvm/functions/Function0;)Lkotlin/Lazy;")
+        {
+            let invocation = invocation?;
+            let value = self.lazy_create(invocation, 0)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
+        // cite: kotlin LazyJVM.kt#lazy
+        if method.class_descriptor == "Lkotlin/LazyKt;"
+            && method.name == "b"
+            && method.proto.descriptor_is(
+                "(Lkotlin/LazyThreadSafetyMode;Lkotlin/jvm/functions/Function0;)Lkotlin/Lazy;",
+            )
+        {
+            let invocation = invocation?;
+            let value = self.lazy_create(invocation, 1)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
+        // cite: kotlin Lazy.kt#getValue
+        if method.class_descriptor == "Lkotlin/Lazy;"
+            && method.name == "getValue"
+            && method.proto.descriptor_is("()Ljava/lang/Object;")
+        {
+            let invocation = invocation?;
+
+            return self.lazy_get_value(invocation);
+        }
+
+        // cite: kotlin Lazy.kt#isInitialized
+        if method.class_descriptor == "Lkotlin/Lazy;"
+            && method.name == "isInitialized"
+            && method.proto.descriptor_is("()Z")
+        {
+            let invocation = invocation?;
+            let value = self.lazy_is_initialized(invocation)?;
+
+            return Some(DexExecutionResult::Int(value));
+        }
+
+        // cite: libcore ServiceLoader.java#iterator
+        if method.class_descriptor == "Ljava/util/ServiceLoader;"
+            && method.name == "iterator"
+            && method.proto.descriptor_is("()Ljava/util/Iterator;")
+        {
+            let invocation = invocation?;
+            let value = self.service_loader_iterator(invocation)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
         if method.class_descriptor == "Landroid/os/Looper;"
             && method.name == "myLooper"
             && method.proto.descriptor_is("()Landroid/os/Looper;")
@@ -1676,6 +1749,14 @@ impl DexProgram {
             && method.proto.descriptor_is("()Z")
         {
             return Some(DexExecutionResult::Int(0));
+        }
+
+        // cite: libcore Thread.java#setPriority
+        if method.class_descriptor == "Ljava/lang/Thread;"
+            && method.name == "setPriority"
+            && method.proto.descriptor_is("(I)V")
+        {
+            return Some(DexExecutionResult::Void);
         }
 
         if method.class_descriptor == "Ljava/lang/Thread;"
@@ -1904,6 +1985,195 @@ impl DexProgram {
 }
 
 impl DexProgram {
+    // cite: libcore ServiceLoader.java#load
+    fn service_loader_load(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 1 && invocation.arguments.len() != 2 {
+            return None;
+        }
+
+        let service_descriptor = class_reference_descriptor_from_value(&invocation.arguments[0])?;
+        let loader = self.allocate_object("Ljava/util/ServiceLoader;".to_owned());
+        let loader_key = map_identity_key(&loader);
+
+        self.runtime
+            .borrow_mut()
+            .service_loader_services
+            .insert(loader_key, service_descriptor.to_owned());
+
+        Some(loader)
+    }
+
+    // cite: libcore ServiceLoader.java#iterator
+    fn service_loader_iterator(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+
+        let loader_key = map_identity_key(&invocation.arguments[0]);
+        let service_descriptor = self
+            .runtime
+            .borrow()
+            .service_loader_services
+            .get(&loader_key)?
+            .clone();
+        let providers = self.service_loader_providers(&service_descriptor);
+
+        self.create_value_iterator_with_position(providers, 0, "Ljava/util/Iterator;", None)
+    }
+
+    // cite: libcore ServiceLoader.java#parse
+    fn service_loader_providers(&self, service_descriptor: &str) -> Vec<DexValue> {
+        let Some(apk_path) = self.apk_path.clone() else {
+            return Vec::new();
+        };
+        let Some(binary_name) = descriptor_to_pretty_name(service_descriptor) else {
+            return Vec::new();
+        };
+        let config_name = format!("META-INF/services/{binary_name}");
+        let Ok(mut apk) = ApkArchive::open(&apk_path) else {
+            return Vec::new();
+        };
+        let Ok(Some(bytes)) = apk.read_optional_file(&config_name) else {
+            return Vec::new();
+        };
+
+        parse_service_provider_names(&bytes)
+            .into_iter()
+            .filter_map(|name| {
+                let descriptor = normalize_class_name(&name);
+                self.instantiate_service_provider(&descriptor)
+            })
+            .collect()
+    }
+
+    fn instantiate_service_provider(&self, descriptor: &str) -> Option<DexValue> {
+        let receiver = self.allocate_object(descriptor.to_owned());
+
+        if self
+            .ensure_class_initialized_synchronously(descriptor, 0)
+            .is_err()
+        {
+            return None;
+        }
+
+        let method = DexMethodId {
+            class_descriptor: descriptor.to_owned(),
+            name: "<init>".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "V".to_owned(),
+                return_type: "V".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        let resolved = self
+            .resolve_exact_method_in_class_hierarchy(descriptor, &method)
+            .ok()??;
+        let result = self
+            .execute_method(None, &resolved, Some(std::slice::from_ref(&receiver)), 0)
+            .ok()?;
+
+        match result {
+            DexExecutionResult::Void => Some(receiver),
+            DexExecutionResult::Throw(_)
+            | DexExecutionResult::Parked(_)
+            | DexExecutionResult::Int(_)
+            | DexExecutionResult::Value(_) => None,
+        }
+    }
+
+    // cite: kotlin LazyJVM.kt#lazy
+    fn lazy_create(
+        &self,
+        invocation: &DexInvocation,
+        initializer_argument: usize,
+    ) -> Option<DexValue> {
+        if invocation.arguments.len() <= initializer_argument {
+            return None;
+        }
+
+        let initializer = invocation.arguments[initializer_argument].clone();
+        if !dex_value_is_object_like(&initializer) {
+            return None;
+        }
+
+        let lazy = self.allocate_object("Lkotlin/Lazy;".to_owned());
+        let lazy_key = map_identity_key(&lazy);
+        self.runtime.borrow_mut().lazy_states.insert(
+            lazy_key,
+            LazyState {
+                initializer,
+                value: None,
+            },
+        );
+
+        Some(lazy)
+    }
+
+    // cite: kotlin Lazy.kt#getValue
+    fn lazy_get_value(&self, invocation: &DexInvocation) -> Option<DexExecutionResult> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+
+        let lazy_key = map_identity_key(&invocation.arguments[0]);
+        let (initializer, cached) = {
+            let runtime = self.runtime.borrow();
+            let state = runtime.lazy_states.get(&lazy_key)?;
+            (state.initializer.clone(), state.value.clone())
+        };
+        if let Some(value) = cached {
+            return Some(DexExecutionResult::Value(value));
+        }
+
+        let class_descriptor = value_class_descriptor(&initializer)?;
+        let method = DexMethodId {
+            class_descriptor: class_descriptor.to_owned(),
+            name: "invoke".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "L".to_owned(),
+                return_type: "Ljava/lang/Object;".to_owned(),
+                parameters: Vec::new(),
+            },
+        };
+        let resolved = self
+            .resolve_exact_method_in_class_hierarchy(class_descriptor, &method)
+            .ok()??;
+        let result = self
+            .execute_method(None, &resolved, Some(std::slice::from_ref(&initializer)), 0)
+            .ok()?;
+        match result {
+            DexExecutionResult::Value(value) => {
+                self.runtime
+                    .borrow_mut()
+                    .lazy_states
+                    .get_mut(&lazy_key)?
+                    .value = Some(value.clone());
+
+                Some(DexExecutionResult::Value(value))
+            }
+            DexExecutionResult::Throw(exception) => Some(DexExecutionResult::Throw(exception)),
+            DexExecutionResult::Parked(execution) => {
+                self.discard_parked_execution(&execution);
+
+                None
+            }
+            DexExecutionResult::Int(_) | DexExecutionResult::Void => None,
+        }
+    }
+
+    // cite: kotlin Lazy.kt#isInitialized
+    fn lazy_is_initialized(&self, invocation: &DexInvocation) -> Option<i32> {
+        if invocation.arguments.len() != 1 {
+            return None;
+        }
+
+        let lazy_key = map_identity_key(&invocation.arguments[0]);
+        let runtime = self.runtime.borrow();
+        let state = runtime.lazy_states.get(&lazy_key)?;
+
+        Some(i32::from(state.value.is_some()))
+    }
+
     fn initialize_thread(&self, invocation: &DexInvocation, descriptor: &str) -> Option<()> {
         match descriptor {
             "()V" if invocation.arguments.len() == 1 => Some(()),

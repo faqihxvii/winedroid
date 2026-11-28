@@ -100,6 +100,315 @@ fn builtin_object_constructor_returns_void() {
 }
 
 #[test]
+fn builtin_service_loader_load_records_service_from_libcore_service_loader() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/util/ServiceLoader;".to_owned(),
+        name: "load".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/util/ServiceLoader;".to_owned(),
+            parameters: vec!["Ljava/lang/Class;".to_owned()],
+        },
+    };
+    let service = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/lang/Class;:Lkotlinx/coroutines/internal/MainDispatcherFactory;",
+    ));
+
+    let Some(DexExecutionResult::Value(loader)) =
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![service])))
+    else {
+        panic!("ServiceLoader.load(Class) should allocate a loader");
+    };
+
+    assert_eq!(
+        value_class_descriptor(&loader),
+        Some("Ljava/util/ServiceLoader;")
+    );
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .service_loader_services
+            .get(&map_identity_key(&loader)),
+        Some(&"Lkotlinx/coroutines/internal/MainDispatcherFactory;".to_owned())
+    );
+}
+
+#[test]
+fn builtin_service_loader_load_with_class_loader_records_service_from_libcore_service_loader() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/util/ServiceLoader;".to_owned(),
+        name: "load".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLL".to_owned(),
+            return_type: "Ljava/util/ServiceLoader;".to_owned(),
+            parameters: vec![
+                "Ljava/lang/Class;".to_owned(),
+                "Ljava/lang/ClassLoader;".to_owned(),
+            ],
+        },
+    };
+    let service = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/lang/Class;:Lkotlinx/coroutines/internal/MainDispatcherFactory;",
+    ));
+    let loader_arg = DexValue::Reference(std::rc::Rc::from("Ljava/lang/ClassLoader;.app"));
+
+    let Some(DexExecutionResult::Value(loader)) =
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![service, loader_arg])))
+    else {
+        panic!("ServiceLoader.load(Class, ClassLoader) should allocate a loader");
+    };
+
+    assert_eq!(
+        value_class_descriptor(&loader),
+        Some("Ljava/util/ServiceLoader;")
+    );
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .service_loader_services
+            .get(&map_identity_key(&loader)),
+        Some(&"Lkotlinx/coroutines/internal/MainDispatcherFactory;".to_owned())
+    );
+}
+
+#[test]
+fn builtin_service_loader_iterator_without_apk_is_empty_from_libcore_service_loader() {
+    let program = DexProgram::new(Vec::new());
+    let load = DexMethodId {
+        class_descriptor: "Ljava/util/ServiceLoader;".to_owned(),
+        name: "load".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Ljava/util/ServiceLoader;".to_owned(),
+            parameters: vec!["Ljava/lang/Class;".to_owned()],
+        },
+    };
+    let iterator_method = DexMethodId {
+        class_descriptor: "Ljava/util/ServiceLoader;".to_owned(),
+        name: "iterator".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "L".to_owned(),
+            return_type: "Ljava/util/Iterator;".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let has_next = DexMethodId {
+        class_descriptor: "Ljava/util/Iterator;".to_owned(),
+        name: "hasNext".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "Z".to_owned(),
+            return_type: "Z".to_owned(),
+            parameters: Vec::new(),
+        },
+    };
+    let service = DexValue::Reference(std::rc::Rc::from(
+        "Ljava/lang/Class;:Lkotlinx/coroutines/internal/MainDispatcherFactory;",
+    ));
+    let Some(DexExecutionResult::Value(loader)) =
+        program.invoke_builtin_method(&load, Some(&test_invocation(vec![service])))
+    else {
+        panic!("ServiceLoader.load(Class) should allocate a loader");
+    };
+    let Some(DexExecutionResult::Value(iterator)) =
+        program.invoke_builtin_method(&iterator_method, Some(&test_invocation(vec![loader])))
+    else {
+        panic!("ServiceLoader.iterator() should return an iterator");
+    };
+
+    assert_eq!(
+        program.invoke_builtin_method(&has_next, Some(&test_invocation(vec![iterator]))),
+        Some(DexExecutionResult::Int(0))
+    );
+}
+
+#[test]
+fn service_loader_parse_strips_comments_and_deduplicates_from_libcore_service_loader() {
+    let names = parse_service_provider_names(
+        b"kotlinx.coroutines.android.AndroidDispatcherFactory # main\n\n# comment only\nkotlinx.coroutines.android.AndroidDispatcherFactory\n",
+    );
+
+    assert_eq!(
+        names,
+        vec!["kotlinx.coroutines.android.AndroidDispatcherFactory".to_owned()]
+    );
+}
+
+#[test]
+fn builtin_kotlin_lazy_kt_lazy_returns_uninitialized_lazy_from_kotlin_lazy_jvm() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Lkotlin/LazyKt;".to_owned(),
+        name: "lazy".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LL".to_owned(),
+            return_type: "Lkotlin/Lazy;".to_owned(),
+            parameters: vec!["Lkotlin/jvm/functions/Function0;".to_owned()],
+        },
+    };
+    let initializer = program.allocate_object("Lwinedroid/tests/FakeFunction0;".to_owned());
+
+    let Some(DexExecutionResult::Value(lazy)) =
+        program.invoke_builtin_method(&method, Some(&test_invocation(vec![initializer.clone()])))
+    else {
+        panic!("LazyKt.lazy(Function0) should allocate a Lazy");
+    };
+
+    assert_eq!(value_class_descriptor(&lazy), Some("Lkotlin/Lazy;"));
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .lazy_states
+            .get(&map_identity_key(&lazy))
+            .map(|state| state.initializer.clone()),
+        Some(initializer),
+    );
+    assert_eq!(
+        program.invoke_builtin_method(
+            &DexMethodId {
+                class_descriptor: "Lkotlin/Lazy;".to_owned(),
+                name: "isInitialized".to_owned(),
+                proto: crate::dex::DexProto {
+                    shorty: "Z".to_owned(),
+                    return_type: "Z".to_owned(),
+                    parameters: Vec::new(),
+                },
+            },
+            Some(&test_invocation(vec![lazy])),
+        ),
+        Some(DexExecutionResult::Int(0)),
+    );
+}
+
+#[test]
+fn builtin_kotlin_lazy_kt_b_returns_uninitialized_lazy_from_kotlin_lazy_jvm() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Lkotlin/LazyKt;".to_owned(),
+        name: "b".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLL".to_owned(),
+            return_type: "Lkotlin/Lazy;".to_owned(),
+            parameters: vec![
+                "Lkotlin/LazyThreadSafetyMode;".to_owned(),
+                "Lkotlin/jvm/functions/Function0;".to_owned(),
+            ],
+        },
+    };
+    let mode = program.allocate_object("Lkotlin/LazyThreadSafetyMode;".to_owned());
+    let initializer = program.allocate_object("Lwinedroid/tests/FakeFunction0;".to_owned());
+
+    let Some(DexExecutionResult::Value(lazy)) = program.invoke_builtin_method(
+        &method,
+        Some(&test_invocation(vec![mode, initializer.clone()])),
+    ) else {
+        panic!("LazyKt.b(LazyThreadSafetyMode, Function0) should allocate a Lazy");
+    };
+
+    assert_eq!(value_class_descriptor(&lazy), Some("Lkotlin/Lazy;"));
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .lazy_states
+            .get(&map_identity_key(&lazy))
+            .map(|state| state.initializer.clone()),
+        Some(initializer),
+    );
+}
+
+#[test]
+fn builtin_kotlin_lazy_get_value_returns_cached_value_from_kotlin_lazy() {
+    let program = DexProgram::new(Vec::new());
+    let initializer = program.allocate_object("Lwinedroid/tests/FakeFunction0;".to_owned());
+    let Some(DexExecutionResult::Value(lazy)) = program.invoke_builtin_method(
+        &DexMethodId {
+            class_descriptor: "Lkotlin/LazyKt;".to_owned(),
+            name: "lazy".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "LL".to_owned(),
+                return_type: "Lkotlin/Lazy;".to_owned(),
+                parameters: vec!["Lkotlin/jvm/functions/Function0;".to_owned()],
+            },
+        },
+        Some(&test_invocation(vec![initializer])),
+    ) else {
+        panic!("LazyKt.lazy(Function0) should allocate a Lazy");
+    };
+    let cached = DexValue::String(std::rc::Rc::from("cached-value"));
+    program
+        .runtime
+        .borrow_mut()
+        .lazy_states
+        .get_mut(&map_identity_key(&lazy))
+        .expect("LazyKt.lazy should record Lazy state")
+        .value = Some(cached.clone());
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &DexMethodId {
+                class_descriptor: "Lkotlin/Lazy;".to_owned(),
+                name: "getValue".to_owned(),
+                proto: crate::dex::DexProto {
+                    shorty: "L".to_owned(),
+                    return_type: "Ljava/lang/Object;".to_owned(),
+                    parameters: Vec::new(),
+                },
+            },
+            Some(&test_invocation(vec![lazy])),
+        ),
+        Some(DexExecutionResult::Value(cached)),
+    );
+}
+
+#[test]
+fn builtin_kotlin_lazy_is_initialized_returns_true_after_value_cached_from_kotlin_lazy() {
+    let program = DexProgram::new(Vec::new());
+    let initializer = program.allocate_object("Lwinedroid/tests/FakeFunction0;".to_owned());
+    let Some(DexExecutionResult::Value(lazy)) = program.invoke_builtin_method(
+        &DexMethodId {
+            class_descriptor: "Lkotlin/LazyKt;".to_owned(),
+            name: "lazy".to_owned(),
+            proto: crate::dex::DexProto {
+                shorty: "LL".to_owned(),
+                return_type: "Lkotlin/Lazy;".to_owned(),
+                parameters: vec!["Lkotlin/jvm/functions/Function0;".to_owned()],
+            },
+        },
+        Some(&test_invocation(vec![initializer])),
+    ) else {
+        panic!("LazyKt.lazy(Function0) should allocate a Lazy");
+    };
+    program
+        .runtime
+        .borrow_mut()
+        .lazy_states
+        .get_mut(&map_identity_key(&lazy))
+        .expect("LazyKt.lazy should record Lazy state")
+        .value = Some(DexValue::String(std::rc::Rc::from("cached-value")));
+
+    assert_eq!(
+        program.invoke_builtin_method(
+            &DexMethodId {
+                class_descriptor: "Lkotlin/Lazy;".to_owned(),
+                name: "isInitialized".to_owned(),
+                proto: crate::dex::DexProto {
+                    shorty: "Z".to_owned(),
+                    return_type: "Z".to_owned(),
+                    parameters: Vec::new(),
+                },
+            },
+            Some(&test_invocation(vec![lazy])),
+        ),
+        Some(DexExecutionResult::Int(1)),
+    );
+}
+
+#[test]
 fn builtin_objects_to_string_returns_null_literal_or_object_string() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {
