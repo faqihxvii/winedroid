@@ -324,6 +324,17 @@ impl DexProgram {
             return Some(DexExecutionResult::Void);
         }
 
+        // cite: libcore Arrays.java#fill
+        if method.class_descriptor == "Ljava/util/Arrays;"
+            && method.name == "fill"
+            && method.proto.descriptor_is("([SS)V")
+        {
+            let invocation = invocation?;
+            self.arrays_fill_short(invocation)?;
+
+            return Some(DexExecutionResult::Void);
+        }
+
         if method.class_descriptor == "Ljava/util/Arrays;"
             && method.name == "fill"
             && method.proto.descriptor_is("([IIII)V")

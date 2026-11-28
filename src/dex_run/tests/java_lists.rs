@@ -948,6 +948,43 @@ fn builtin_arrays_fill_long_range_updates_array_entries() {
 }
 
 #[test]
+fn aosp_arrays_fill_short_updates_all_array_entries() {
+    let program = DexProgram::new(Vec::new());
+    let fill = DexMethodId {
+        class_descriptor: "Ljava/util/Arrays;".to_owned(),
+        name: "fill".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "VLS".to_owned(),
+            return_type: "V".to_owned(),
+            parameters: vec!["[S".to_owned(), "S".to_owned()],
+        },
+    };
+    let array = program.allocate_filled_array(
+        "[S".to_owned(),
+        vec![DexValue::Int(0), DexValue::Int(0), DexValue::Int(0)],
+    );
+
+    let result = program.invoke_builtin_method(
+        &fill,
+        Some(&test_invocation(vec![array.clone(), DexValue::Int(-1)])),
+    );
+
+    assert_eq!(result, Some(DexExecutionResult::Void));
+    assert_eq!(
+        program
+            .runtime
+            .borrow()
+            .array_entries
+            .get(&map_identity_key(&array)),
+        Some(&vec![
+            DexValue::Int(-1),
+            DexValue::Int(-1),
+            DexValue::Int(-1),
+        ])
+    );
+}
+
+#[test]
 fn builtin_priority_queue_constructor_initializes_managed_collection() {
     let program = DexProgram::new(Vec::new());
     let constructor = DexMethodId {

@@ -4901,6 +4901,27 @@ impl DexProgram {
         Some(())
     }
 
+    // cite: libcore Arrays.java#fill
+    pub(super) fn arrays_fill_short(&self, invocation: &DexInvocation) -> Option<()> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+
+        let DexValue::Int(value) = invocation.arguments[1] else {
+            return None;
+        };
+
+        let array_key = map_identity_key(&invocation.arguments[0]);
+        let mut runtime = self.runtime.borrow_mut();
+        let values = runtime.array_entries.get_mut(&array_key)?;
+
+        for slot in values.iter_mut() {
+            *slot = DexValue::Int(value);
+        }
+
+        Some(())
+    }
+
     pub(super) fn arrays_fill_object_range(&self, invocation: &DexInvocation) -> Option<()> {
         if invocation.arguments.len() != 4 {
             return None;
