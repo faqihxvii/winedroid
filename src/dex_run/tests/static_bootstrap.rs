@@ -1013,6 +1013,21 @@ fn bootstraps_reached_enum_static_fields() {
         );
     }
 
+    for form in ["NFD", "NFC", "NFKD", "NFKC"] {
+        let field = DexFieldId {
+            class_descriptor: "Ljava/text/Normalizer$Form;".to_owned(),
+            type_descriptor: "Ljava/text/Normalizer$Form;".to_owned(),
+            name: form.to_owned(),
+        };
+
+        assert_eq!(
+            bootstrap_static_field(&field),
+            Some(DexValue::Reference(std::rc::Rc::from(format!(
+                "Ljava/text/Normalizer$Form;.{form}"
+            ))))
+        );
+    }
+
     let backoff_policy = DexFieldId {
         class_descriptor: "Landroidx/work/BackoffPolicy;".to_owned(),
         type_descriptor: "Landroidx/work/BackoffPolicy;".to_owned(),

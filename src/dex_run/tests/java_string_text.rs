@@ -1330,6 +1330,60 @@ fn builtin_string_concat_returns_combined_string() {
 }
 
 #[test]
+fn aosp_normalizer_normalize_returns_ascii_input_unchanged() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/text/Normalizer;".to_owned(),
+        name: "normalize".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLL".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: vec![
+                "Ljava/lang/CharSequence;".to_owned(),
+                "Ljava/text/Normalizer$Form;".to_owned(),
+            ],
+        },
+    };
+    let invocation = test_invocation(vec![
+        DexValue::String(std::rc::Rc::from("xn--")),
+        DexValue::Reference(std::rc::Rc::from("Ljava/text/Normalizer$Form;.NFC")),
+    ]);
+
+    assert_eq!(
+        program.invoke_builtin_method(&method, Some(&invocation)),
+        Some(DexExecutionResult::Value(DexValue::String(
+            std::rc::Rc::from("xn--")
+        )))
+    );
+}
+
+#[test]
+fn aosp_normalizer_normalize_declines_non_ascii_input() {
+    let program = DexProgram::new(Vec::new());
+    let method = DexMethodId {
+        class_descriptor: "Ljava/text/Normalizer;".to_owned(),
+        name: "normalize".to_owned(),
+        proto: crate::dex::DexProto {
+            shorty: "LLL".to_owned(),
+            return_type: "Ljava/lang/String;".to_owned(),
+            parameters: vec![
+                "Ljava/lang/CharSequence;".to_owned(),
+                "Ljava/text/Normalizer$Form;".to_owned(),
+            ],
+        },
+    };
+    let invocation = test_invocation(vec![
+        DexValue::String(std::rc::Rc::from("café")),
+        DexValue::Reference(std::rc::Rc::from("Ljava/text/Normalizer$Form;.NFC")),
+    ]);
+
+    assert_eq!(
+        program.invoke_builtin_method(&method, Some(&invocation)),
+        None
+    );
+}
+
+#[test]
 fn builtin_string_to_lower_case_locale_returns_lowercase_text() {
     let program = DexProgram::new(Vec::new());
     let method = DexMethodId {

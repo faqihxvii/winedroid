@@ -2793,6 +2793,28 @@ impl DexProgram {
         ))))
     }
 
+    // cite: libcore Normalizer.java#normalize
+    pub(super) fn text_normalizer_normalize(&self, invocation: &DexInvocation) -> Option<DexValue> {
+        if invocation.arguments.len() != 2 {
+            return None;
+        }
+
+        let DexValue::Reference(form) = &invocation.arguments[1] else {
+            return None;
+        };
+
+        if !form.starts_with("Ljava/text/Normalizer$Form;") {
+            return None;
+        }
+
+        let text = self.string_text(&invocation.arguments[0])?;
+        if !text.is_ascii() {
+            return None;
+        }
+
+        Some(DexValue::String(std::rc::Rc::from(text)))
+    }
+
     pub(super) fn char_sequence_sub_sequence(
         &self,
         invocation: &DexInvocation,

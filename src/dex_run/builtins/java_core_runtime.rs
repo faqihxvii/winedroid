@@ -1601,6 +1601,19 @@ impl DexProgram {
             return Some(DexExecutionResult::Int(',' as i32));
         }
 
+        // cite: libcore Normalizer.java#normalize
+        if method.class_descriptor == "Ljava/text/Normalizer;"
+            && method.name == "normalize"
+            && method.proto.descriptor_is(
+                "(Ljava/lang/CharSequence;Ljava/text/Normalizer$Form;)Ljava/lang/String;",
+            )
+        {
+            let invocation = invocation?;
+            let value = self.text_normalizer_normalize(invocation)?;
+
+            return Some(DexExecutionResult::Value(value));
+        }
+
         if method.class_descriptor == "Landroid/os/SystemClock;"
             && method.name == "elapsedRealtime"
             && method.proto.descriptor_is("()J")

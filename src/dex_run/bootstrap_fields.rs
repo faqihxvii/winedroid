@@ -842,6 +842,7 @@ pub(in crate::dex_run) fn bootstrap_enum_names(
             "HOURS",
             "DAYS",
         ]),
+        "Ljava/text/Normalizer$Form;" => Some(&["NFD", "NFC", "NFKD", "NFKC"]),
         "Ljava/time/format/TextStyle;" => Some(&[
             "FULL",
             "FULL_STANDALONE",
